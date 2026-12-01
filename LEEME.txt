@@ -1,0 +1,20 @@
+VetControl - sistema de gestión para veterinarias
+
+Archivos:
+  index.php          Página de inicio y login
+  login_process.php  Valida el acceso conectándose a MariaDB con el usuario escrito
+  panel.php          Panel principal (menú y permisos según el rol)
+  logout.php         Cierra la sesión
+  conexion.php       Conexión de administración (ya no la usa el login)
+
+Requisitos:
+  - PHP con la extensión pdo_mysql activada
+  - MariaDB con la base "veterinaria", los roles y los 4 usuarios creados
+  - Internet (Tailwind y la tipografía se cargan por CDN)
+
+Para probar (desde esta carpeta):
+  php -S localhost:8000
+  y abre http://localhost:8000/index.php
+
+Usuarios de prueba:
+  ana_admin / laura_recepcion / dr_carlos / anette_consulta
