@@ -82,29 +82,28 @@ try {
   exit();
 }
 
+// Rol real de la cuenta en MySQL. CURRENT_ROLE() devuelve algo como `rol_recepcion`@`%`
+// (con comillas, host y, si hay varios roles, separados por coma): se normaliza.
+$rolesValidos = ['rol_admin', 'rol_recepcion', 'rol_veterinario', 'rol_consulta'];
 $rolBD = '';
 try {
-  $rolBD = (string)$db->query("SELECT CURRENT_ROLE()")->fetchColumn();
-} catch (PDOException $e) {
-  // En MySQL 8+ (Railway) CURRENT_ROLE() no existe; se deja vacío sin romper el panel
-  $rolBD = '';
-}
-
-$rolesPorUsuario = [
-  'root'            => 'rol_admin',
-  'ana_admin'       => 'rol_admin',
-  'laura_recepcion' => 'rol_recepcion',
-  'dr_carlos'       => 'rol_veterinario',
-  'anette_consulta' => 'rol_consulta',
-];
-
-$rolBD = $rolesPorUsuario[$usuario] ?? '';
-if ($rolBD === '') {
-  try {
-    $rolBD = (string)$db->query("SELECT CURRENT_ROLE()")->fetchColumn();
-  } catch (PDOException $e) {
-    $rolBD = '';
+  $crudo = (string)$db->query("SELECT CURRENT_ROLE()")->fetchColumn();
+  foreach (explode(',', $crudo) as $r) {
+    $r = trim(preg_replace('/@.*$/', '', trim($r)), " `'\"");
+    if (in_array($r, $rolesValidos, true)) { $rolBD = $r; break; }
   }
+} catch (PDOException $e) { $rolBD = ''; }
+
+// Respaldo para cuentas que aún no tengan rol asignado en la base.
+if ($rolBD === '') {
+  $rolesPorUsuario = [
+    'root'            => 'rol_admin',
+    'ana_admin'       => 'rol_admin',
+    'laura_recepcion' => 'rol_recepcion',
+    'dr_carlos'       => 'rol_veterinario',
+    'anette_consulta' => 'rol_consulta',
+  ];
+  $rolBD = $rolesPorUsuario[$usuario] ?? '';
 }
 
 /* ---------- Perfiles y permisos (por ROL, no por nombre de usuario) ----------
