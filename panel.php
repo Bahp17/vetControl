@@ -115,6 +115,7 @@ $nombres = ['ana_admin' => 'Ana', 'laura_recepcion' => 'Laura', 'dr_carlos' => '
 $nombre = $nombres[$usuario] ?? $usuario;
 $rol = $etiquetasRol[$rolBD] ?? 'Sin rol asignado';
 $esAdmin = ($rolBD === 'rol_admin');
+$puedeFicha = in_array($rolBD, ['rol_admin', 'rol_veterinario', 'rol_consulta'], true);
 
 // S = consultar, I = insertar, U = editar, D = eliminar
 $permisos = [
@@ -221,7 +222,7 @@ $verTarjetas = ($obj === 'mascota' && ($_GET['vista'] ?? '') !== 'tabla');
 $tarjetas = [];
 if ($verTarjetas) {
   try {
-    $tarjetas = $db->query("SELECT m.IdMascota, m.nombre, m.especie, m.raza, m.sexo, d.nombre AS dueno
+    $tarjetas = $db->query("SELECT m.IdMascota, m.nombre, m.especie, m.raza, m.sexo, m.estatus, d.nombre AS dueno
                             FROM mascota m LEFT JOIN `dueño` d ON d.IdDueño = m.IdDueño
                             ORDER BY m.nombre LIMIT 200")->fetchAll(PDO::FETCH_ASSOC);
   } catch (PDOException $e) { $errorCarga = mensajeError($e); $verTarjetas = false; }
@@ -361,6 +362,12 @@ tailwind.config = { theme: { extend: {
           <p class="text-sm text-ink-soft truncate"><?= h($m['especie']) ?><?= $m['raza'] ? ' · ' . h($m['raza']) : '' ?></p>
           <p class="text-sm text-ink-soft truncate">Dueño: <?= h($m['dueno'] ?? '—') ?></p>
           <span class="inline-block mt-1.5 text-xs font-bold bg-mint-100 text-brand-dark rounded-full px-3 py-1"><?= h($m['sexo']) ?></span>
+          <?php if (($m['estatus'] ?? '') === 'En clínica'): ?>
+          <span class="inline-block mt-1.5 text-xs font-bold bg-amber-100 text-amber-800 rounded-full px-3 py-1">● En clínica</span>
+          <?php endif; ?>
+          <?php if ($puedeFicha): ?>
+          <a href="mascota.php?id=<?= (int)$m['IdMascota'] ?>" class="block mt-2 text-sm font-bold text-brand-dark hover:underline">Ver mascota</a>
+          <?php endif; ?>
         </div>
       </article>
       <?php endforeach; ?>
