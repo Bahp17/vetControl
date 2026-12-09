@@ -116,6 +116,7 @@ $nombre = $nombres[$usuario] ?? $usuario;
 $rol = $etiquetasRol[$rolBD] ?? 'Sin rol asignado';
 $esAdmin = ($rolBD === 'rol_admin');
 $puedeFicha = in_array($rolBD, ['rol_admin', 'rol_veterinario', 'rol_consulta'], true);
+$puedeFoto = in_array($rolBD, ['rol_admin', 'rol_recepcion', 'rol_veterinario'], true);
 
 // S = consultar, I = insertar, U = editar, D = eliminar
 $permisos = [
@@ -224,8 +225,10 @@ $verTarjetas = ($obj === 'mascota' && ($_GET['vista'] ?? '') !== 'tabla');
 $tarjetas = [];
 if ($verTarjetas) {
   try {
-    $tarjetas = $db->query("SELECT m.IdMascota, m.nombre, m.especie, m.raza, m.sexo, m.estatus, d.nombre AS dueno
+        $tarjetas = $db->query("SELECT m.IdMascota, m.nombre, m.especie, m.raza, m.sexo, m.estatus, d.nombre AS dueno,
+                                   UNIX_TIMESTAMP(f.actualizado) AS foto_v
                             FROM mascota m LEFT JOIN `dueño` d ON d.IdDueño = m.IdDueño
+                            LEFT JOIN mascota_foto f ON f.IdMascota = m.IdMascota
                             ORDER BY m.nombre LIMIT 200")->fetchAll(PDO::FETCH_ASSOC);
   } catch (PDOException $e) { $errorCarga = mensajeError($e); $verTarjetas = false; }
 }
@@ -358,7 +361,19 @@ tailwind.config = { theme: { extend: {
     <div class="mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
       <?php foreach ($tarjetas as $m): ?>
       <article data-tarjeta class="bg-white rounded-3xl shadow-soft border border-mint-100 p-5 flex items-center gap-4">
-        <div class="w-20 h-20 rounded-full bg-mint-100 grid place-items-center shrink-0"><?= ilustracion($m['especie']) ?></div>
+     <div class="relative shrink-0">
+          <div class="w-20 h-20 rounded-full bg-mint-100 grid place-items-center overflow-hidden">
+            <?php if (!empty($m['foto_v'])): ?>
+              <img src="foto.php?id=<?= (int)$m['IdMascota'] ?>&v=<?= (int)$m['foto_v'] ?>" alt="Foto de <?= h($m['nombre']) ?>" class="w-full h-full object-cover" loading="lazy">
+            <?php else: ?><?= ilustracion($m['especie']) ?><?php endif; ?>
+          </div>
+          <?php if ($puedeFoto): ?>
+          <label class="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-brand hover:bg-brand-dark text-white grid place-items-center cursor-pointer shadow-soft" title="Cambiar foto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            <input type="file" accept="image/*" class="sr-only" data-foto="<?= (int)$m['IdMascota'] ?>" aria-label="Cambiar foto de <?= h($m['nombre']) ?>">
+          </label>
+          <?php endif; ?>
+        </div>
         <div class="min-w-0">
           <p class="font-extrabold text-lg truncate"><?= h($m['nombre']) ?></p>
           <p class="text-sm text-ink-soft truncate"><?= h($m['especie']) ?><?= $m['raza'] ? ' · ' . h($m['raza']) : '' ?></p>
@@ -615,6 +630,21 @@ if (CAL && $('#cal')) {
   });
   dibujar();
 }
+  const CSRF = <?= json_encode($_SESSION['csrf']) ?>;
+async function subirFoto(id, archivo) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('No se pudo leer la imagen. Prueba con una foto JPG o PNG.')); i.src = URL.createObjectURL(archivo); });
+  const L = Math.min(img.width, img.height), S = 320, c = document.createElement('canvas'); c.width = c.height = S;
+  c.getContext('2d').drawImage(img, (img.width - L) / 2, (img.height - L) / 2, L, L, 0, 0, S, S);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  const fd = new FormData(); fd.append('csrf', CSRF); fd.append('id', id); fd.append('accion', 'subir'); fd.append('foto', blob, 'foto.jpg');
+  const j = await (await fetch('foto.php', { method: 'POST', body: fd })).json();
+  if (!j.ok) throw new Error(j.error || 'No se pudo subir la foto.');
+}
+document.querySelectorAll('[data-foto]').forEach(inp => inp.addEventListener('change', async () => {
+  const f = inp.files[0]; if (!f) return;
+  try { await subirFoto(inp.dataset.foto, f); location.reload(); }
+  catch (e) { alert(e.message || 'No se pudo subir la foto.'); inp.value = ''; }
+}));
 $('#cancelar').addEventListener('click', cerrar);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
 
