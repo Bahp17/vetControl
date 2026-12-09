@@ -157,6 +157,8 @@ function mensajeError(PDOException $e) {
   $c = $e->errorInfo[1] ?? 0;
   if (in_array($c, [1142, 1143, 1044, 1370, 1045])) return "Tu perfil no tiene permiso para esta operación.";
   if ($c == 1451) return "No se puede eliminar: el registro tiene datos relacionados.";
+  if ($c == 1062) return "Ese dato ya está registrado en otro registro (por ejemplo, un correo o una cédula repetidos).";
+  if (in_array($c, [3819, 4025])) return "Revisa los datos: el correo debe tener formato nombre@dominio.com y la cédula, 7 u 8 dígitos.";
   if ($c == 1452) return "Alguno de los Id indicados no existe. Revisa los datos relacionados.";
   return $e->getMessage();
 }
@@ -457,7 +459,8 @@ const MOTIVOS = ['Consulta general', 'Vacunación', 'Desparasitación', 'Limpiez
 function etiqueta(c) {
   if (c.Field === PK) return 'N.º de registro';
   const esp = { idmascota: 'Mascota', idveterinario: 'Veterinario', iddueño: 'Dueño', idcita: 'Cita', fecha_hora: 'Fecha y hora',
-                motivo_consulta: 'Motivo de la consulta', estatus_cita: 'Estado de la cita' };
+                motivo_consulta: 'Motivo de la consulta', estatus_cita: 'Estado de la cita',
+                correo: 'Correo electrónico', cedula: 'Cédula profesional' };
   const k = c.Field.toLowerCase();
   if (esp[k]) return esp[k];
   const s = c.Field.replace(/_/g, ' ');
@@ -503,6 +506,8 @@ function campo(c, valor, nuevo) {
     el.type = /^(datetime|timestamp)/.test(t) ? 'datetime-local' : t.startsWith('date') ? 'date' : /int|decimal|float|double/.test(t) ? 'number' : 'text';
     if (el.type === 'number') el.step = 'any'; }
   el.className = cls; el.name = 'f[' + c.Field + ']';
+    if (clave === 'correo') el.type = 'email';
+    if (clave === 'cedula') { el.inputMode = 'numeric'; el.pattern = '[0-9]{7,8}'; el.title = '7 u 8 dígitos'; }
   if (valor != null) el.value = el.type === 'datetime-local' ? String(valor).replace(' ', 'T').slice(0, 16) : valor;
   if (nuevo && c.Null === 'NO' && c.Default === null && !auto) el.required = true;
   if (c.Field === PK && (!nuevo || auto)) { el.readOnly = true; el.className += ' bg-gray-100'; el.placeholder = nuevo ? 'Automático' : ''; if (el.tagName === 'SELECT') el.disabled = true; }
