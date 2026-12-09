@@ -81,7 +81,10 @@ if (!$puedeVer) { header("Location: panel.php"); exit(); }
 
 /* ---------- Mascota ---------- */
 $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
-$m = uno($db, "SELECT m.*, d.nombre AS dueno, d.telefono AS dueno_tel
+$m = uno($db, "SELECT m.*, d.nombre AS dueno, d.telefono AS dueno_tel, UNIX_TIMESTAMP(f.actualizado) AS foto_v
+               FROM mascota m LEFT JOIN `dueño` d ON d.IdDueño = m.IdDueño
+               LEFT JOIN mascota_foto f ON f.IdMascota = m.IdMascota WHERE m.IdMascota = ?", [$id])
+  ?: uno($db, "SELECT m.*, d.nombre AS dueno, d.telefono AS dueno_tel
                FROM mascota m LEFT JOIN `dueño` d ON d.IdDueño = m.IdDueño WHERE m.IdMascota = ?", [$id]);
 if (!$m) { header("Location: panel.php?t=mascota"); exit(); }
 $enClinica = (($m['estatus'] ?? 'Alta') === 'En clínica');
@@ -198,7 +201,17 @@ tailwind.config = { theme: { extend: {
 
 <main class="max-w-4xl mx-auto px-5 py-8">
   <section class="bg-white rounded-3xl shadow-soft border border-mint-100 p-6 flex flex-wrap items-center gap-5">
-    <div class="w-24 h-24 rounded-full bg-mint-100 grid place-items-center shrink-0"><?= ilustracion($m['especie']) ?></div>
+    <div class="shrink-0 text-center">
+      <div class="w-24 h-24 rounded-full bg-mint-100 grid place-items-center overflow-hidden mx-auto">
+        <?php if (!empty($m['foto_v'])): ?>
+          <img src="foto.php?id=<?= $id ?>&v=<?= (int)$m['foto_v'] ?>" alt="Foto de <?= h($m['nombre']) ?>" class="w-full h-full object-cover">
+        <?php else: ?><?= ilustracion($m['especie']) ?><?php endif; ?>
+      </div>
+      <?php if ($puedeEscribir): ?>
+        <label class="mt-2 inline-block text-xs font-bold text-brand-dark hover:underline cursor-pointer">Cambiar foto<input type="file" accept="image/*" class="sr-only" data-foto="<?= $id ?>"></label>
+        <?php if (!empty($m['foto_v'])): ?><button type="button" id="quitarFoto" class="block mx-auto text-xs font-bold text-red-600 hover:underline">Quitar foto</button><?php endif; ?>
+      <?php endif; ?>
+    </div>
     <div class="min-w-0 flex-1">
       <h1 class="text-2xl md:text-3xl font-extrabold text-brand-deep"><?= h($m['nombre']) ?></h1>
       <p class="text-sm text-ink-soft"><?= h(implode(' · ', $info)) ?></p>
@@ -328,5 +341,28 @@ tailwind.config = { theme: { extend: {
   </ul>
 <?php endif; ?>
 </main>
+<script>
+const CSRF = <?= json_encode($_SESSION['csrf']) ?>;
+async function subirFoto(id, archivo) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('No se pudo leer la imagen. Prueba con una foto JPG o PNG.')); i.src = URL.createObjectURL(archivo); });
+  const L = Math.min(img.width, img.height), S = 320, c = document.createElement('canvas'); c.width = c.height = S;
+  c.getContext('2d').drawImage(img, (img.width - L) / 2, (img.height - L) / 2, L, L, 0, 0, S, S);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  const fd = new FormData(); fd.append('csrf', CSRF); fd.append('id', id); fd.append('accion', 'subir'); fd.append('foto', blob, 'foto.jpg');
+  const j = await (await fetch('foto.php', { method: 'POST', body: fd })).json();
+  if (!j.ok) throw new Error(j.error || 'No se pudo subir la foto.');
+}
+document.querySelectorAll('[data-foto]').forEach(inp => inp.addEventListener('change', async () => {
+  const f = inp.files[0]; if (!f) return;
+  try { await subirFoto(inp.dataset.foto, f); location.reload(); }
+  catch (e) { alert(e.message || 'No se pudo subir la foto.'); inp.value = ''; }
+}));
+document.getElementById('quitarFoto')?.addEventListener('click', async () => {
+  if (!confirm('¿Quitar la foto de esta mascota?')) return;
+  const fd = new FormData(); fd.append('csrf', CSRF); fd.append('id', <?= $id ?>); fd.append('accion', 'quitar');
+  const j = await (await fetch('foto.php', { method: 'POST', body: fd })).json();
+  if (j.ok) location.reload(); else alert(j.error || 'No se pudo quitar la foto.');
+});
+</script>
 </body>
 </html>
