@@ -53,6 +53,7 @@ $iconosTabla = [
   'historial_tratamiento' => '<path d="M7 3h8l4 4v14H7z"/><path d="M11 12h4M13 10v4"/>',
 ];
 $iconoReportes = '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>';
+$iconoTemperatura = '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>';
 $iconoUsuarios = '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>';
 
 function itemMenu($href, $texto, $activo, $icono) {
@@ -123,12 +124,16 @@ $permisos = [
   'rol_admin'       => '*',                        // ALL sobre veterinaria.*
   'rol_recepcion'   => ['dueño' => 'SIU', 'mascota' => 'SIU', 'cita_medica' => 'SIU', 'veterinario' => 'S'],
   'rol_veterinario' => ['dueño' => 'S', 'mascota' => 'S', 'cita_medica' => 'SU',
-                        'historial_tratamiento' => 'SIU', 'veterinario' => 'S'],
+                        'historial_tratamiento' => 'SIU', 'veterinario' => 'S',
+                        'temperatura_referencia' => 'S'],
   'rol_consulta'    => 'S*',                       // solo lectura en todo
 ];
 
 $tablas = ['dueño' => 'Dueños', 'mascota' => 'Mascotas', 'veterinario' => 'Veterinarios',
            'cita_medica' => 'Citas médicas', 'historial_tratamiento' => 'Historial de tratamiento'];
+// Tablas que se muestran en la sección Análisis (debajo de "Reportes y alertas")
+$tablasAnalisis = ['temperatura_referencia' => 'Rangos de temperatura'];
+$todasTablas = $tablas + $tablasAnalisis;   // para validar permisos
 $vistas = [];   // se detectan solas: solo salen las que este usuario puede consultar
 try {
   foreach ($db->query("SHOW FULL TABLES WHERE Table_type = 'VIEW'")->fetchAll(PDO::FETCH_NUM) as $f) {
@@ -138,8 +143,8 @@ try {
 } catch (PDOException $e) { /* sin vistas visibles */ }
 
 function puede($op, $obj) {
-  global $permisos, $rolBD, $tablas;
-  if (!isset($tablas[$obj]) && $op !== 'S') return false;   // las vistas son solo lectura
+  global $permisos, $rolBD, $todasTablas;
+  if (!isset($todasTablas[$obj]) && $op !== 'S') return false;   // las vistas son solo lectura
   $p = $permisos[$rolBD] ?? [];
   if ($p === '*') return true;
   if ($p === 'S*') return $op === 'S';
@@ -148,6 +153,7 @@ function puede($op, $obj) {
 
 $visibles = [];
 foreach ($tablas as $k => $v) if (puede('S', $k)) $visibles[$k] = $v;
+foreach ($tablasAnalisis as $k => $v) if (puede('S', $k)) $visibles[$k] = $v;
 foreach ($vistas as $k => $v) $visibles[$k] = $v;   // MariaDB ya filtró las que puede ver
 $verReportes = (($_GET['t'] ?? '') === 'reportes' && $vistas);
 $obj = (string)($_GET['t'] ?? '');
@@ -304,9 +310,11 @@ tailwind.config = { theme: { extend: {
     foreach ($tablas as $k => $etq) {
       if (isset($visibles[$k])) echo itemMenu('?t=' . urlencode($k), $etq, $k === $obj, $iconosTabla[$k]);
     }
-    if ($vistas) {
+    $analisisTablas = array_intersect_key($tablasAnalisis, $visibles);
+    if ($vistas || $analisisTablas) {
       echo tituloMenu('Análisis');
-      echo itemMenu('?t=reportes', 'Reportes y alertas', $verReportes || isset($vistas[$obj]), $iconoReportes);
+      if ($vistas) echo itemMenu('?t=reportes', 'Reportes y alertas', $verReportes || isset($vistas[$obj]), $iconoReportes);
+      foreach ($analisisTablas as $k => $etq) echo itemMenu('?t=' . urlencode($k), $etq, $k === $obj, $iconoTemperatura);
     }
     if ($esAdmin) {
       echo tituloMenu('Administración');
@@ -339,6 +347,7 @@ tailwind.config = { theme: { extend: {
       <div>
         <h1 class="text-2xl md:text-3xl font-extrabold text-brand-deep"><?= h($visibles[$obj] ?? 'Sin acceso') ?></h1>
         <p class="text-sm text-ink-soft mt-1"><?= count($filas) ?> registros<?= count($filas) === 200 ? ' (se muestran los primeros 200)' : '' ?><?= (!$insertable && !$editable && !$borrable) ? ' · Solo lectura' : '' ?></p>
+        <?php if ($obj === 'temperatura_referencia'): ?><p class="text-sm text-ink-soft mt-1">Rango normal de temperatura (°C) por especie. Se usa para evaluar si una mascota tiene fiebre o hipotermia.</p><?php endif; ?>
       </div>
       <div class="flex gap-2">
         <?php if (!$verCalendario): ?><input id="buscar" type="search" placeholder="Buscar en la tabla" class="rounded-full border border-gray-300 px-4 py-2 text-sm w-48 focus:border-brand focus:ring-2 focus:ring-brand/30 outline-none"><?php endif; ?>
@@ -472,10 +481,11 @@ const MOTIVOS = ['Consulta general', 'Vacunación', 'Desparasitación', 'Limpiez
                  'Alergia o problemas de piel', 'Baño y estética', 'Cirugía', 'Urgencia'];
 
 function etiqueta(c) {
-  if (c.Field === PK) return 'N.º de registro';
+  if (c.Field === PK && c.Extra.includes('auto_increment')) return 'N.º de registro';
   const esp = { idmascota: 'Mascota', idveterinario: 'Veterinario', iddueño: 'Dueño', idcita: 'Cita', fecha_hora: 'Fecha y hora',
                 motivo_consulta: 'Motivo de la consulta', estatus_cita: 'Estado de la cita',
-                correo: 'Correo electrónico', cedula: 'Cédula profesional' };
+                correo: 'Correo electrónico', cedula: 'Cédula profesional',
+                especie: 'Especie', temp_min: 'Temperatura mínima (°C)', temp_max: 'Temperatura máxima (°C)' };
   const k = c.Field.toLowerCase();
   if (esp[k]) return esp[k];
   const s = c.Field.replace(/_/g, ' ');
