@@ -130,7 +130,7 @@ $permisos = [
 ];
 
 $tablas = ['dueño' => 'Dueños', 'mascota' => 'Mascotas', 'veterinario' => 'Veterinarios',
-           'cita_medica' => 'Citas médicas', 'historial_tratamiento' => 'Historial de tratamiento'];
+           'cita_medica' => 'Citas médicas'];
 // Tablas que se muestran en la sección Análisis (debajo de "Reportes y alertas")
 $tablasAnalisis = ['temperatura_referencia' => 'Rangos de temperatura'];
 $todasTablas = $tablas + $tablasAnalisis;   // para validar permisos
@@ -615,10 +615,48 @@ function campoMotivo(c, valor, lab) {
   wrap.append(lab, sel, otro, fin); return wrap;
 }
 
+const ESPECIES = ['Perro', 'Gato', 'Ave', 'Conejo'];
+const SEXOS = ['Macho', 'Hembra', 'Macho Castrado', 'Hembra Esterilizada'];
+const RAZAS = {
+  Perro:  ['Chihuahua', 'Labrador', 'Golden Retriever', 'Pastor Alemán', 'Bulldog', 'Poodle', 'Beagle', 'Schnauzer', 'Pug', 'Husky', 'Mestizo'],
+  Gato:   ['Siamés', 'Persa', 'Siberiano', 'Maine Coon', 'Angora', 'Bengalí', 'Mestizo'],
+  Ave:    ['Ninfa', 'Periquito', 'Canario', 'Agapornis', 'Loro', 'Cacatúa'],
+  Conejo: ['Cabeza de león', 'Enano', 'Holandés', 'Mini Lop', 'Mestizo']
+};
+function campoLista(c, valor, lab, opciones, vacio, conOtro) {
+  const wrap = document.createElement('div');
+  const sel = document.createElement('select'), otro = document.createElement('input'), fin = document.createElement('input');
+  otro.type = 'text'; otro.placeholder = 'Escribe aquí'; fin.type = 'hidden'; fin.name = 'f[' + c.Field + ']';
+  sel.className = cls; otro.className = cls + ' mt-2';
+  const sync = () => {
+    const libre = sel.hidden, o = libre || sel.value === '__otro';
+    otro.hidden = !o; otro.required = !libre && sel.value === '__otro';
+    fin.value = o ? otro.value : sel.value;
+  };
+  wrap.setOpciones = (lista, v) => {
+    sel.innerHTML = ''; otro.value = '';
+    sel.hidden = !lista; sel.required = !!lista && c.Null === 'NO';
+    if (lista) {
+      sel.add(new Option(vacio, ''));
+      lista.forEach(x => sel.add(new Option(x, x)));
+      if (conOtro) sel.add(new Option('Otra…', '__otro'));
+      if (v) { if (lista.includes(v)) sel.value = v; else if (conOtro) { sel.value = '__otro'; otro.value = v; } else { sel.add(new Option(v, v)); sel.value = v; } }
+    } else if (v) otro.value = v;
+    sync();
+  };
+  sel.addEventListener('change', sync); otro.addEventListener('input', sync);
+  wrap.sel = sel; wrap.otro = otro; wrap.fin = fin;
+  wrap.setOpciones(opciones, valor);
+  wrap.append(lab, sel, otro, fin);
+  return wrap;
+}
 function campo(c, valor, nuevo) {
   const t = c.Type.toLowerCase(), auto = c.Extra.includes('auto_increment'), clave = c.Field.toLowerCase();
   const lab = document.createElement('label'); lab.className = 'block text-sm font-bold mb-1.5'; lab.textContent = etiqueta(c);
   if (TABLA === 'cita_medica' && clave === 'motivo_consulta') return campoMotivo(c, valor, lab);
+    if (TABLA === 'mascota' && clave === 'especie') return campoLista(c, valor, lab, ESPECIES, 'Elige una especie…', true);
+  if (TABLA === 'mascota' && clave === 'raza')    return campoLista(c, valor, lab, null, 'Elige una raza…', true);
+  if (TABLA === 'mascota' && clave === 'sexo')    return campoLista(c, valor, lab, SEXOS, 'Elige una opción…', false);
   const wrap = document.createElement('div');
   let el;
   const lk = LOOK[clave];
@@ -630,6 +668,7 @@ function campo(c, valor, nuevo) {
     el = document.createElement('select');
     el.add(new Option('', ''));
     (t.match(/'([^']*)'/g) || []).forEach(o => { o = o.slice(1, -1); el.add(new Option(o, o)); });
+        if (nuevo && c.Default != null) el.value = c.Default;
   } else if (t.includes('text')) { el = document.createElement('textarea'); el.rows = 3; }
   else { el = document.createElement('input');
     el.type = /^(datetime|timestamp)/.test(t) ? 'datetime-local' : t.startsWith('date') ? 'date' : /int|decimal|float|double/.test(t) ? 'number' : 'text';
@@ -648,7 +687,14 @@ function abrir(fila, pre) {
   $('#modo').value = nuevo ? 'insert' : 'update';
   $('#rid').value = nuevo ? '' : fila[PK];
   const cont = $('#campos'); cont.innerHTML = '';
-  COLS.forEach(c => cont.append(campo(c, nuevo ? (pre?.[c.Field] ?? null) : fila[c.Field], nuevo)));
+    const w = {};
+  COLS.forEach(c => { const el = campo(c, nuevo ? (pre?.[c.Field] ?? null) : fila[c.Field], nuevo); w[c.Field.toLowerCase()] = el; cont.append(el); });
+  if (TABLA === 'mascota' && w.especie?.fin && w.raza?.setOpciones) {
+    const ajustar = (conservar) => w.raza.setOpciones(RAZAS[w.especie.fin.value] || (w.especie.fin.value ? null : []), conservar ? w.raza.fin.value : '');
+    w.especie.sel.addEventListener('change', () => ajustar(false));
+    w.especie.otro.addEventListener('change', () => ajustar(false));
+    ajustar(true);
+  }
   modal.classList.remove('hidden'); document.body.classList.add('overflow-hidden');
   const first = cont.querySelector('input:not([readonly]):not([type=hidden]),select,textarea'); if (first) first.focus();
 }
