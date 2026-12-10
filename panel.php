@@ -53,6 +53,7 @@ $iconosTabla = [
   'historial_tratamiento' => '<path d="M7 3h8l4 4v14H7z"/><path d="M11 12h4M13 10v4"/>',
 ];
 $iconoReportes = '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>';
+$iconoTemperatura = '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>';
 $iconoUsuarios = '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>';
 
 function itemMenu($href, $texto, $activo, $icono) {
@@ -123,12 +124,16 @@ $permisos = [
   'rol_admin'       => '*',                        // ALL sobre veterinaria.*
   'rol_recepcion'   => ['dueño' => 'SIU', 'mascota' => 'SIU', 'cita_medica' => 'SIU', 'veterinario' => 'S'],
   'rol_veterinario' => ['dueño' => 'S', 'mascota' => 'S', 'cita_medica' => 'SU',
-                        'historial_tratamiento' => 'SIU', 'veterinario' => 'S'],
+                        'historial_tratamiento' => 'SIU', 'veterinario' => 'S',
+                        'temperatura_referencia' => 'S'],
   'rol_consulta'    => 'S*',                       // solo lectura en todo
 ];
 
 $tablas = ['dueño' => 'Dueños', 'mascota' => 'Mascotas', 'veterinario' => 'Veterinarios',
            'cita_medica' => 'Citas médicas', 'historial_tratamiento' => 'Historial de tratamiento'];
+// Tablas que se muestran en la sección Análisis (debajo de "Reportes y alertas")
+$tablasAnalisis = ['temperatura_referencia' => 'Rangos de temperatura'];
+$todasTablas = $tablas + $tablasAnalisis;   // para validar permisos
 $vistas = [];   // se detectan solas: solo salen las que este usuario puede consultar
 try {
   foreach ($db->query("SHOW FULL TABLES WHERE Table_type = 'VIEW'")->fetchAll(PDO::FETCH_NUM) as $f) {
@@ -138,8 +143,8 @@ try {
 } catch (PDOException $e) { /* sin vistas visibles */ }
 
 function puede($op, $obj) {
-  global $permisos, $rolBD, $tablas;
-  if (!isset($tablas[$obj]) && $op !== 'S') return false;   // las vistas son solo lectura
+  global $permisos, $rolBD, $todasTablas;
+  if (!isset($todasTablas[$obj]) && $op !== 'S') return false;   // las vistas son solo lectura
   $p = $permisos[$rolBD] ?? [];
   if ($p === '*') return true;
   if ($p === 'S*') return $op === 'S';
@@ -148,6 +153,7 @@ function puede($op, $obj) {
 
 $visibles = [];
 foreach ($tablas as $k => $v) if (puede('S', $k)) $visibles[$k] = $v;
+foreach ($tablasAnalisis as $k => $v) if (puede('S', $k)) $visibles[$k] = $v;
 foreach ($vistas as $k => $v) $visibles[$k] = $v;   // MariaDB ya filtró las que puede ver
 $verReportes = (($_GET['t'] ?? '') === 'reportes' && $vistas);
 $obj = (string)($_GET['t'] ?? '');
@@ -244,6 +250,35 @@ if ($verCalendario) {
   } catch (PDOException $e) { $errorCarga = mensajeError($e); $verCalendario = false; }
 }
 
+$verAgrupadoVet = ($obj === 'veterinario' && ($_GET['vista'] ?? '') !== 'tabla');
+$vetsAgrupados = [];
+if ($verAgrupadoVet) {
+  try {
+    $sqlVet = "SELECT v.*,
+                      c.IdCita, c.IdMascota, c.fecha_hora, c.motivo_consulta, c.estatus_cita,
+                      m.nombre AS mascota, m.especie
+               FROM veterinario v
+               LEFT JOIN cita_medica c ON c.IdVeterinario = v.IdVeterinario
+               LEFT JOIN mascota m ON m.IdMascota = c.IdMascota
+               ORDER BY v.nombre ASC, c.fecha_hora DESC";
+    foreach ($db->query($sqlVet)->fetchAll(PDO::FETCH_ASSOC) as $r) {
+      $idV = $r['IdVeterinario'];
+      if (!isset($vetsAgrupados[$idV])) {
+        $vetsAgrupados[$idV] = [
+          'info'  => $r,
+          'citas' => []
+        ];
+      }
+      if (!empty($r['IdCita'])) {
+        $vetsAgrupados[$idV]['citas'][] = $r;
+      }
+    }
+  } catch (PDOException $e) {
+    $errorCarga = mensajeError($e);
+    $verAgrupadoVet = false;
+  }
+}
+
 // Listas desplegables: se elige por nombre, no por número de Id
 $consultasLookup = [
   'idmascota'     => "SELECT m.IdMascota AS id, CONCAT(m.nombre, ' (', COALESCE(d.nombre, 'sin dueño'), ')') AS etiqueta FROM mascota m LEFT JOIN `dueño` d ON d.IdDueño = m.IdDueño ORDER BY m.nombre",
@@ -304,9 +339,11 @@ tailwind.config = { theme: { extend: {
     foreach ($tablas as $k => $etq) {
       if (isset($visibles[$k])) echo itemMenu('?t=' . urlencode($k), $etq, $k === $obj, $iconosTabla[$k]);
     }
-    if ($vistas) {
+    $analisisTablas = array_intersect_key($tablasAnalisis, $visibles);
+    if ($vistas || $analisisTablas) {
       echo tituloMenu('Análisis');
-      echo itemMenu('?t=reportes', 'Reportes y alertas', $verReportes || isset($vistas[$obj]), $iconoReportes);
+      if ($vistas) echo itemMenu('?t=reportes', 'Reportes y alertas', $verReportes || isset($vistas[$obj]), $iconoReportes);
+      foreach ($analisisTablas as $k => $etq) echo itemMenu('?t=' . urlencode($k), $etq, $k === $obj, $iconoTemperatura);
     }
     if ($esAdmin) {
       echo tituloMenu('Administración');
@@ -339,6 +376,7 @@ tailwind.config = { theme: { extend: {
       <div>
         <h1 class="text-2xl md:text-3xl font-extrabold text-brand-deep"><?= h($visibles[$obj] ?? 'Sin acceso') ?></h1>
         <p class="text-sm text-ink-soft mt-1"><?= count($filas) ?> registros<?= count($filas) === 200 ? ' (se muestran los primeros 200)' : '' ?><?= (!$insertable && !$editable && !$borrable) ? ' · Solo lectura' : '' ?></p>
+        <?php if ($obj === 'temperatura_referencia'): ?><p class="text-sm text-ink-soft mt-1">Rango normal de temperatura (°C) por especie. Se usa para evaluar si una mascota tiene fiebre o hipotermia.</p><?php endif; ?>
       </div>
       <div class="flex gap-2">
         <?php if (!$verCalendario): ?><input id="buscar" type="search" placeholder="Buscar en la tabla" class="rounded-full border border-gray-300 px-4 py-2 text-sm w-48 focus:border-brand focus:ring-2 focus:ring-brand/30 outline-none"><?php endif; ?>
@@ -395,10 +433,85 @@ tailwind.config = { theme: { extend: {
       <a href="?t=cita_medica&vista=tabla" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">Ver como tabla</a>
     </div>
     <div id="cal" class="mt-5"></div>
-    <?php else: ?>
-    <?php if ($obj === 'mascota' || $obj === 'cita_medica'): ?>
+    <?php elseif ($verAgrupadoVet): ?>
     <div class="mt-5 flex gap-2 text-sm font-bold">
-      <a href="?t=<?= h($obj) ?>" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100"><?= $obj === 'mascota' ? 'Ver como tarjetas' : 'Ver como calendario' ?></a>
+      <span class="px-4 py-1.5 rounded-full bg-brand text-white">Por veterinario</span>
+      <a href="?t=veterinario&vista=tabla" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">Ver como tabla</a>
+    </div>
+
+    <div class="mt-5 grid md:grid-cols-2 gap-5">
+      <?php foreach ($vetsAgrupados as $idV => $grupo): $v = $grupo['info']; ?>
+      <article data-tarjeta class="bg-white rounded-3xl shadow-soft border border-mint-100 p-6 flex flex-col justify-between">
+        <div>
+          <div class="flex items-start justify-between gap-3 border-b border-mint-100 pb-4">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="font-extrabold text-lg text-brand-deep truncate"><?= h($v['nombre']) ?></h2>
+                <?php if (!empty($v['estado'])): ?>
+                  <span class="text-xs font-bold rounded-full px-2.5 py-0.5 <?= strtolower($v['estado']) === 'activo' ? 'bg-mint-100 text-brand-dark' : 'bg-gray-200 text-gray-700' ?>">
+                    <?= h($v['estado']) ?>
+                  </span>
+                <?php endif; ?>
+              </div>
+              <?php if (!empty($v['especialidad'])): ?>
+                <span class="inline-block mt-1.5 text-xs font-bold bg-mint-50 text-brand-dark border border-mint-200 rounded-full px-3 py-0.5">
+                  <?= h($v['especialidad']) ?>
+                </span>
+              <?php endif; ?>
+              <p class="text-xs text-ink-soft mt-1.5">
+                <?= !empty($v['cedula']) ? 'Cédula: ' . h($v['cedula']) . ' · ' : '' ?>
+                <?= h($v['telefono'] ?? '') ?>
+                <?= !empty($v['correo']) ? ' · ' . h($v['correo']) : '' ?>
+              </p>
+            </div>
+            <span class="shrink-0 text-xs font-extrabold bg-mint-50 text-brand-deep border border-mint-200 rounded-full px-3 py-1">
+              <?= count($grupo['citas']) ?> cita(s)
+            </span>
+          </div>
+
+          <div class="mt-4">
+            <p class="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Citas asignadas</p>
+            <?php if (empty($grupo['citas'])): ?>
+              <p class="text-sm text-ink-soft italic">Sin citas registradas.</p>
+            <?php else: ?>
+              <ul class="space-y-2 max-h-52 overflow-y-auto pr-1">
+                <?php foreach ($grupo['citas'] as $c): ?>
+                <li class="rounded-2xl bg-mint-50/70 border border-mint-100 px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm">
+                  <div class="min-w-0">
+                    <p class="font-bold text-ink truncate">
+                      <?= h($c['mascota'] ?? 'Mascota #' . $c['IdMascota']) ?>
+                      <?php if (!empty($c['especie'])): ?>
+                        <span class="font-normal text-xs text-ink-soft">(<?= h($c['especie']) ?>)</span>
+                      <?php endif; ?>
+                    </p>
+                    <p class="text-xs text-ink-soft truncate">
+                      <?= h(fmtCelda($c['fecha_hora'], 'datetime')) ?> · <?= h($c['motivo_consulta']) ?>
+                    </p>
+                  </div>
+                  <span class="shrink-0 text-[11px] font-bold px-2.5 py-0.5 rounded-full
+                    <?= $c['estatus_cita'] === 'Programada' ? 'bg-amber-100 text-amber-800' :
+                       ($c['estatus_cita'] === 'Finalizada' ? 'bg-mint-100 text-brand-dark' : 'bg-gray-200 text-gray-700') ?>">
+                    <?= h($c['estatus_cita']) ?>
+                  </span>
+                </li>
+                <?php endforeach; ?>
+              </ul>
+            <?php endif; ?>
+          </div>
+        </div>
+      </article>
+      <?php endforeach; ?>
+
+      <?php if (!$vetsAgrupados && !$errorCarga): ?>
+        <p class="text-sm text-ink-soft">Aún no hay veterinarios registrados.</p>
+      <?php endif; ?>
+    </div>
+    <?php else: ?>
+    <?php if ($obj === 'mascota' || $obj === 'cita_medica' || $obj === 'veterinario'): ?>
+    <div class="mt-5 flex gap-2 text-sm font-bold">
+      <a href="?t=<?= h($obj) ?>" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">
+        <?= $obj === 'mascota' ? 'Ver como tarjetas' : ($obj === 'cita_medica' ? 'Ver como calendario' : 'Por veterinario') ?>
+      </a>
       <span class="px-4 py-1.5 rounded-full bg-brand text-white">Tabla</span>
     </div>
     <?php endif; ?>
@@ -472,10 +585,11 @@ const MOTIVOS = ['Consulta general', 'Vacunación', 'Desparasitación', 'Limpiez
                  'Alergia o problemas de piel', 'Baño y estética', 'Cirugía', 'Urgencia'];
 
 function etiqueta(c) {
-  if (c.Field === PK) return 'N.º de registro';
+  if (c.Field === PK && c.Extra.includes('auto_increment')) return 'N.º de registro';
   const esp = { idmascota: 'Mascota', idveterinario: 'Veterinario', iddueño: 'Dueño', idcita: 'Cita', fecha_hora: 'Fecha y hora',
                 motivo_consulta: 'Motivo de la consulta', estatus_cita: 'Estado de la cita',
-                correo: 'Correo electrónico', cedula: 'Cédula profesional' };
+                correo: 'Correo electrónico', cedula: 'Cédula profesional',
+                especie: 'Especie', temp_min: 'Temperatura mínima (°C)', temp_max: 'Temperatura máxima (°C)' };
   const k = c.Field.toLowerCase();
   if (esp[k]) return esp[k];
   const s = c.Field.replace(/_/g, ' ');
