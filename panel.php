@@ -142,6 +142,8 @@ try {
   }
 } catch (PDOException $e) { /* sin vistas visibles */ }
 
+$mostrarReportes = false;   // pon true para volver a mostrar "Reportes y alertas"
+if (!$mostrarReportes) $vistas = [];
 function puede($op, $obj) {
   global $permisos, $rolBD, $todasTablas;
   if (!isset($todasTablas[$obj]) && $op !== 'S') return false;   // las vistas son solo lectura
