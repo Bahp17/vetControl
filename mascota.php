@@ -154,6 +154,17 @@ $ultPeso = uno($db, "SELECT v, f FROM (
     UNION ALL
     SELECT peso_kg, fecha_atencion FROM historial_tratamiento WHERE IdMascota = ? AND peso_kg IS NOT NULL
   ) t ORDER BY f DESC LIMIT 1", [$id, $id]);
+$rango = uno($db, "SELECT temp_min, temp_max FROM temperatura_referencia WHERE especie = ?", [$m['especie']]);
+function estadoTemp($v, $rango) {
+  if (!$rango || $v === null) return null;
+  $v = (float)$v;
+  if ($v > (float)$rango['temp_max']) return ['Fiebre', '#FEE2E2', '#B91C1C'];
+  if ($v < (float)$rango['temp_min']) return ['Hipotermia', '#DBEAFE', '#1E40AF'];
+  return ['Dentro del rango', '#DCFCEB', '#047857'];
+}
+function insignia($e) {
+  return $e ? ' <span class="rounded-full px-2.5 py-0.5 text-xs font-bold" style="background:' . $e[1] . ';color:' . $e[2] . '">' . $e[0] . '</span>' : '';
+}
 $tomas = varias($db, "SELECT * FROM toma_seguimiento WHERE IdMascota = ? ORDER BY fecha_hora DESC, IdToma DESC LIMIT 10", [$id]);
 $desde = $enClinica ? uno($db, "SELECT fecha_hora FROM kardex_evento WHERE IdMascota = ? AND tipo = 'Ingreso a clínica' ORDER BY fecha_hora DESC, IdEvento DESC LIMIT 1", [$id]) : null;
 
@@ -262,7 +273,8 @@ tailwind.config = { theme: { extend: {
     <div class="bg-white rounded-3xl shadow-soft border border-mint-100 p-6">
       <p class="text-sm font-bold text-ink-soft">Última temperatura registrada</p>
       <p class="mt-1 text-3xl font-extrabold"><?= $ultTemp ? number_format((float)$ultTemp['v'], 1) . ' °C' : '—' ?></p>
-      <p class="text-xs text-ink-soft mt-1"><?= $ultTemp ? h(fmtFecha($ultTemp['f'])) : 'Sin registros' ?></p>
+      <p class="text-xs text-ink-soft mt-1"><?= $ultTemp ? h(fmtFecha($ultTemp['f'])) : 'Sin registros' ?><?= $ultTemp ? insignia(estadoTemp($ultTemp['v'], $rango)) : '' ?></p>
+<?php if ($rango): ?><p class="text-xs text-ink-soft mt-1">Rango normal para <?= h($m['especie']) ?>: <?= h(number_format((float)$rango['temp_min'], 1)) ?> a <?= h(number_format((float)$rango['temp_max'], 1)) ?> °C</p><?php endif; ?>
     </div>
     <div class="bg-white rounded-3xl shadow-soft border border-mint-100 p-6">
       <p class="text-sm font-bold text-ink-soft">Último peso registrado</p>
@@ -294,7 +306,7 @@ tailwind.config = { theme: { extend: {
         <?php foreach ($tomas as $t): ?>
         <tr class="hover:bg-mint-50">
           <td class="px-4 py-3 whitespace-nowrap"><?= h(fmtFecha($t['fecha_hora'])) ?></td>
-          <td class="px-4 py-3"><?= $t['temperatura_c'] !== null ? h(number_format((float)$t['temperatura_c'], 1)) . ' °C' : '—' ?></td>
+          <td class="px-4 py-3"><?= $t['temperatura_c'] !== null ? h(number_format((float)$t['temperatura_c'], 1)) . ' °C' . insignia(estadoTemp($t['temperatura_c'], $rango)) : '—' ?></td>
           <td class="px-4 py-3"><?= $t['peso_kg'] !== null ? h(number_format((float)$t['peso_kg'], 2)) . ' kg' : '—' ?></td>
           <td class="px-4 py-3"><?= h($t['observaciones'] ?? '') ?></td>
           <td class="px-4 py-3 text-ink-soft"><?= h($t['registrado_por']) ?></td>
